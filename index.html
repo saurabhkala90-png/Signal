@@ -56,9 +56,10 @@ async function loadDhan(ix){const k=cfg(),base=(k.base||'https://api.dhan.co').r
 const r=await fetch(base+'/v2/charts/intraday',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json','access-token':k.tok,'client-id':k.cid},body:JSON.stringify({securityId:ix.id,exchangeSegment:'IDX_I',instrument:'INDEX',interval:'1',fromDate:fmt(f).slice(0,10)+' 09:15:00',toDate:fmt(n)})});
 const j=await r.json();if(!j.close||j.close.length<40)throw new Error(j.errorMessage||(j.data&&j.data.errorMessage)||'Kaafi candles nahi mili');return j}
 const YS={'13':'%5ENSEI','25':'%5ENSEBANK','51':'%5EBSESN'};
-async function loadYahoo(ix){const u='https://query1.finance.yahoo.com/v8/finance/chart/'+YS[ix.id]+'?interval=1m&range=5d';let r;
-try{r=await fetch(u)}catch(e){r=await fetch((cfg().base||'https://corsproxy.io/?url=')+encodeURIComponent(u))}
-const j=await r.json(),R=j.chart&&j.chart.result&&j.chart.result[0];if(!R)throw new Error('Yahoo se data nahi mila');
+const PX=[u=>u,u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),u=>'https://corsproxy.io/?url='+encodeURIComponent(u),u=>'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u)];
+async function loadYahoo(ix){const u='https://query1.finance.yahoo.com/v8/finance/chart/'+YS[ix.id]+'?interval=1m&range=5d';let R,last='';const b=cfg().base,L=b?[x=>b+encodeURIComponent(x)]:PX;
+for(const p of L){try{const j=await(await fetch(p(u))).json();R=j.chart&&j.chart.result&&j.chart.result[0];if(R)break;last='khali jawab'}catch(e){last=e.message}}
+if(!R)throw new Error('Free data nahi mila ('+last+')');
 const q=R.indicators.quote[0],o={close:[],high:[],low:[],timestamp:[]};
 R.timestamp.forEach((t,i)=>{if(q.close[i]!=null&&q.high[i]!=null&&q.low[i]!=null){o.close.push(q.close[i]);o.high.push(q.high[i]);o.low.push(q.low[i]);o.timestamp.push(t)}});
 if(o.close.length<40)throw new Error('Kaafi candles nahi mili');return o}
