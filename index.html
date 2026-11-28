@@ -1,0 +1,84 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1B2A2F"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<title>F&O Signal</title>
+<style>
+:root{--bg:#EEF1EC;--card:#fff;--ink:#1B2A2F;--mut:#5d6b66;--up:#0F7B5F;--dn:#C0392B;--wait:#B7791F;--line:#d5dbd4;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#121a1c;--card:#1b2629;--ink:#e8eee9;--mut:#93a39c;--up:#3ecf9f;--dn:#ff7a6b;--wait:#e8b24a;--line:#2c3a3d;color-scheme:dark}}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top,0) 14px calc(env(safe-area-inset-bottom,0) + 24px)}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px 0 8px}
+h1{font-size:20px;margin:0}small,.mut{color:var(--mut)}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 12px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--up);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;max-width:560px}
+.top{display:flex;justify-content:space-between;align-items:baseline}
+.ltp{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.sig{font-size:22px;font-weight:800;margin:8px 0}
+.CALL{color:var(--up)}.PUT{color:var(--dn)}.WAIT{color:var(--wait)}
+.row{display:flex;gap:16px;font-variant-numeric:tabular-nums}.row div{flex:1}.row b{display:block;font-size:18px}
+.bt{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-size:14px}
+.warn{font-size:13px;color:var(--mut);max-width:560px}
+label{display:block;margin:8px 0 2px;font-size:14px}input{width:100%;font:inherit;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.err{color:var(--dn);font-size:14px}
+</style></head><body>
+<header><div><h1>F&O Signal</h1><small id="st">Load ho raha hai</small></div><div><button id="rf">Refresh</button> <button id="sb">Settings</button></div></header>
+<div id="cfg" class="card" hidden>
+<label>Data source</label><select id="src" style="width:100%;font:inherit;padding:9px"><option value="yahoo">Free (bina login, delayed ho sakta hai)</option><option value="dhan">Dhan API (live, account chahiye)</option></select>
+<label>Dhan Client ID</label><input id="cid" inputmode="numeric" autocomplete="off">
+<label>Access Token</label><input id="tok" type="password" autocomplete="off">
+<label>Proxy / API base URL (optional)</label><input id="base" placeholder="khali chhod sakte hain">
+<p class="mut" style="font-size:13px">Ye sab sirf aapke phone mein save hota hai.</p>
+<button id="save">Save</button></div>
+<main id="out"></main>
+<p class="warn">Ye signal indicators par based hai (EMA, RSI, momentum). Isme koi guarantee ya 80-90% probability nahi hai. Target/SL index points mein hain, option premium mein nahi. Backtest sirf pichle 5 din ka hai, isliye aage ka result alag ho sakta hai. Pehle paper trading karein.</p>
+<script>
+const IDX=[{n:'NIFTY 50',id:'13'},{n:'BANK NIFTY',id:'25'},{n:'SENSEX',id:'51'}];
+const $=s=>document.querySelector(s),p2=n=>String(n).padStart(2,'0');
+const cfg=()=>{try{return JSON.parse(localStorage.getItem('cfg')||'{}')}catch(e){return{}}};
+const ist=()=>new Date(Date.now()+19800000);
+const fmt=d=>d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1)+'-'+p2(d.getUTCDate())+' '+p2(d.getUTCHours())+':'+p2(d.getUTCMinutes())+':'+p2(d.getUTCSeconds());
+function open_(){const d=ist(),m=d.getUTCHours()*60+d.getUTCMinutes(),w=d.getUTCDay();return w>0&&w<6&&m>=555&&m<=930}
+const ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map((v,i)=>i?(e=v*k+e*(1-k)):e)};
+function rsi(c,n=14){const r=Array(c.length).fill(50);let g=0,l=0;for(let i=1;i<c.length;i++){const d=c[i]-c[i-1],u=Math.max(d,0),w=Math.max(-d,0);if(i<=n){g+=u/n;l+=w/n}else{g=(g*(n-1)+u)/n;l=(l*(n-1)+w)/n}if(i>=n)r[i]=l?100-100/(1+g/l):100}return r}
+function atr(h,l,c,n=14){const t=h.map((v,i)=>i?Math.max(v-l[i],Math.abs(v-c[i-1]),Math.abs(l[i]-c[i-1])):v-l[i]);return t.map((_,i)=>{const s=t.slice(Math.max(0,i-n+1),i+1);return s.reduce((a,b)=>a+b,0)/s.length})}
+function analyse(j){const c=j.close,h=j.high,l=j.low,e9=ema(c,9),e21=ema(c,21),R=rsi(c),A=atr(h,l,c);
+const sc=i=>{let s=0;s+=e9[i]>e21[i]?1:-1;s+=c[i]>e21[i]?1:-1;s+=c[i]>c[i-5]?1:-1;if(R[i]>55)s++;else if(R[i]<45)s--;return s};
+const dir=s=>s>=3?1:s<=-3?-1:0;
+const lv=(i,d)=>{const m=A[i]*3;return{t:c[i]+d*m,s:c[i]-d*m/1.5}};
+let w=0,lo=0,to=0,skip=0;
+for(let i=30;i<c.length-10;i++){if(i<skip)continue;const d=dir(sc(i));if(!d)continue;const x=lv(i,d);let res='t';
+for(let k=i+1;k<=i+10;k++){const hitS=d>0?l[k]<=x.s:h[k]>=x.s,hitT=d>0?h[k]>=x.t:l[k]<=x.t;if(hitS){res='l';break}if(hitT){res='w';break}}
+res=='w'?w++:res=='l'?lo++:to++;skip=i+10}
+const i=c.length-1,s=sc(i),d=dir(s),x=lv(i,d||1);
+return{ltp:c[i],ts:j.timestamp?j.timestamp[i]:0,s,d,tgt:d?x.t:0,sl:d?x.s:0,w,lo,to}}
+async function loadDhan(ix){const k=cfg(),base=(k.base||'https://api.dhan.co').replace(/\/$/,''),n=ist(),f=new Date(n.getTime()-5*864e5);
+const r=await fetch(base+'/v2/charts/intraday',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json','access-token':k.tok,'client-id':k.cid},body:JSON.stringify({securityId:ix.id,exchangeSegment:'IDX_I',instrument:'INDEX',interval:'1',fromDate:fmt(f).slice(0,10)+' 09:15:00',toDate:fmt(n)})});
+const j=await r.json();if(!j.close||j.close.length<40)throw new Error(j.errorMessage||(j.data&&j.data.errorMessage)||'Kaafi candles nahi mili');return j}
+const YS={'13':'%5ENSEI','25':'%5ENSEBANK','51':'%5EBSESN'};
+async function loadYahoo(ix){const u='https://query1.finance.yahoo.com/v8/finance/chart/'+YS[ix.id]+'?interval=1m&range=5d';let r;
+try{r=await fetch(u)}catch(e){r=await fetch((cfg().base||'https://corsproxy.io/?url=')+encodeURIComponent(u))}
+const j=await r.json(),R=j.chart&&j.chart.result&&j.chart.result[0];if(!R)throw new Error('Yahoo se data nahi mila');
+const q=R.indicators.quote[0],o={close:[],high:[],low:[],timestamp:[]};
+R.timestamp.forEach((t,i)=>{if(q.close[i]!=null&&q.high[i]!=null&&q.low[i]!=null){o.close.push(q.close[i]);o.high.push(q.high[i]);o.low.push(q.low[i]);o.timestamp.push(t)}});
+if(o.close.length<40)throw new Error('Kaafi candles nahi mili');return o}
+const load=ix=>cfg().src==='dhan'?loadDhan(ix):loadYahoo(ix);
+const f2=v=>v.toFixed(2);
+function card(ix,a,err){if(err)return`<div class="card"><b>${ix.n}</b><p class="err">${err}</p></div>`;
+const lab=a.d>0?'CALL (CE kharido)':a.d<0?'PUT (PE kharido)':'WAIT (abhi trade nahi)',cl=a.d>0?'CALL':a.d<0?'PUT':'WAIT',tot=a.w+a.lo+a.to;
+const t=a.ts?new Date(a.ts*1000+19800000):null;
+return`<div class="card"><div class="top"><b>${ix.n}</b><span class="ltp">${f2(a.ltp)}</span></div>
+<small>${t?'Aakhri candle '+p2(t.getUTCHours())+':'+p2(t.getUTCMinutes())+' IST':''}</small>
+<div class="sig ${cl}">${lab}</div>
+${a.d?`<div class="row"><div>Target<b>${f2(a.tgt)}</b></div><div>Stoploss<b>${f2(a.sl)}</b></div></div>`:''}
+<small>Signal strength ${Math.abs(a.s)}/4 · 10 min tak hold</small>
+<div class="bt">Backtest (5 din): ${tot?`${a.w} target, ${a.lo} stoploss, ${a.to} bina result · hit rate <b>${Math.round(a.w/tot*100)}%</b>`:'koi signal nahi bana'}</div></div>`}
+let busy=0;
+async function run(){const k=cfg();if(k.src==='dhan'&&(!k.tok||!k.cid)){$('#cfg').hidden=false;return}if(busy)return;busy=1;$('#st').textContent='Load ho raha hai...';
+const h=await Promise.all(IDX.map(async ix=>{try{return card(ix,analyse(await load(ix)))}catch(e){return card(ix,0,(e.message=='Failed to fetch'?'Connection fail. Token/Client ID check karein; agar baar baar ho to browser CORS block kar raha hai, tab proxy URL Settings mein daalein.':e.message))}}));
+$('#out').innerHTML=h.join('');$('#st').textContent=((cfg().src==='dhan'?'Dhan':'Free data (delay ho sakta hai)')+' · '+(open_()?'har 30 sec refresh':'Market band'))+' · '+p2(ist().getUTCHours())+':'+p2(ist().getUTCMinutes());busy=0}
+$('#sb').onclick=()=>{const k=cfg();$('#src').value=k.src||'yahoo';$('#cid').value=k.cid||'';$('#tok').value=k.tok||'';$('#base').value=k.base||'';$('#cfg').hidden=!$('#cfg').hidden};
+$('#save').onclick=()=>{localStorage.setItem('cfg',JSON.stringify({src:$('#src').value,cid:$('#cid').value.trim(),tok:$('#tok').value.trim(),base:$('#base').value.trim()}));$('#cfg').hidden=true;run()};
+$('#rf').onclick=run;setInterval(()=>{if(open_()&&!document.hidden)run()},30000);run();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
